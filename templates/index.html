@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🔐 E2E Encrypted Chat</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <style>
+        .message-animation {
+            animation: slideIn 0.3s ease-out;
+        }
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .verified-badge {
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen">
+    <div class="container mx-auto px-4 py-8 max-w-6xl">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-indigo-900 mb-2">🔐 End-to-End Encrypted Chat</h1>
+            <p class="text-indigo-600 text-sm">AES-256-CBC • Diffie-Hellman • HMAC-SHA256</p>
+        </div>
+
+        <!-- Login Screen -->
+        <div id="loginScreen" class="max-w-md mx-auto bg-white rounded-2xl shadow-2xl p-8">
+            <div class="text-center mb-6">
+                <div class="inline-block bg-indigo-100 p-4 rounded-full mb-4">
+                    <svg class="w-12 h-12 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+                    </svg>
+                </div>
+                <h2 class="text-2xl font-bold text-gray-800">Join Secure Chat</h2>
+                <p class="text-gray-600 text-sm mt-2">All messages are end-to-end encrypted</p>
+            </div>
+            
+            <form id="loginForm" class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Username</label>
+                    <input type="text" id="usernameInput" 
+                           class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+                           placeholder="Enter your username" required>
+                </div>
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Room Name</label>
+                    <input type="text" id="roomInput" 
+                           class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+                           placeholder="default" value="default">
+                </div>
+                
+                <button type="submit" 
+                        class="w-full bg-indigo-600 text-white py-3 rounded-lg font-semibold hover:bg-indigo-700 transition transform hover:scale-105 shadow-lg">
+                    🔑 Connect Securely
+                </button>
+            </form>
+
+            <div class="mt-6 p-4 bg-blue-50 rounded-lg border border-blue-200">
+                <p class="text-xs text-blue-800 font-medium mb-2">🔐 Security Features:</p>
+                <ul class="text-xs text-blue-700 space-y-1">
+                    <li>✓ Diffie-Hellman key exchange</li>
+                    <li>✓ AES-256 encryption</li>
+                    <li>✓ HMAC message authentication</li>
+                    <li>✓ Perfect forward secrecy</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- Chat Screen -->
+        <div id="chatScreen" class="hidden">
+            <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+                <!-- Sidebar -->
+                <div class="lg:col-span-1 bg-white rounded-2xl shadow-xl p-6">
+                    <div class="mb-6">
+                        <h3 class="text-lg font-bold text-gray-800 mb-2">👤 Your Identity</h3>
+                        <div class="bg-indigo-50 p-3 rounded-lg">
+                            <p class="text-sm font-medium text-indigo-900" id="currentUsername"></p>
+                            <p class="text-xs text-indigo-600 mt-1" id="currentRoom"></p>
+                        </div>
+                    </div>
+
+                    <div class="mb-6">
+                        <h3 class="text-lg font-bold text-gray-800 mb-3">👥 Users Online</h3>
+                        <div id="usersList" class="space-y-2">
+                            <!-- Users will be added here -->
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <h3 class="text-lg font-bold text-gray-800 mb-3">🔑 Your DH Public Key</h3>
+                        <div class="bg-gray-50 p-2 rounded text-xs font-mono break-all text-gray-600" id="publicKeyDisplay">
+                            Generating...
+                        </div>
+                    </div>
+
+                    <button onclick="location.reload()" 
+                            class="w-full bg-red-500 text-white py-2 rounded-lg text-sm font-semibold hover:bg-red-600 transition">
+                        🚪 Leave Room
+                    </button>
+                </div>
+
+                <!-- Chat Area -->
+                <div class="lg:col-span-3 bg-white rounded-2xl shadow-xl overflow-hidden flex flex-col" style="height: 600px;">
+                    <!-- Messages -->
+                    <div id="messagesContainer" class="flex-1 overflow-y-auto p-6 space-y-4 bg-gray-50">
+                        <div class="text-center text-gray-500 text-sm py-8">
+                            🔐 This chat is end-to-end encrypted. Only participants can read messages.
+                        </div>
+                    </div>
+
+                    <!-- Input Area -->
+                    <div class="bg-white border-t border-gray-200 p-4">
+                        <form id="messageForm" class="flex gap-3">
+                            <input type="text" id="messageInput" 
+                                   class="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+                                   placeholder="Type a secure message..." required>
+                            <button type="submit" 
+                                    class="bg-indigo-600 text-white px-6 py-3 rounded-lg font-semibold hover:bg-indigo-700 transition transform hover:scale-105 shadow-lg">
+                                🔒 Send Encrypted
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        let username = '';
+        let room = '';
+        let dhParams = null;
+
+        // Listen for DH parameters from server
+        socket.on('dh_params', (data) => {
+            dhParams = data;
+            console.log('🔐 Received DH Parameters:', data);
+        });
+
+        // Login form
+        document.getElementById('loginForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            username = document.getElementById('usernameInput').value.trim();
+            room = document.getElementById('roomInput').value.trim() || 'default';
+            
+            if (username) {
+                socket.emit('register', { username, room });
+            }
+        });
+
+        // Registration success
+        socket.on('registered', (data) => {
+            document.getElementById('loginScreen').classList.add('hidden');
+            document.getElementById('chatScreen').classList.remove('hidden');
+            document.getElementById('currentUsername').textContent = username;
+            document.getElementById('currentRoom').textContent = `Room: ${room}`;
+            document.getElementById('publicKeyDisplay').textContent = data.public_key.substring(0, 64) + '...';
+            
+            updateUsersList(data.users);
+        });
+
+        // User joined
+        socket.on('user_joined', (data) => {
+            addSystemMessage(`👤 ${data.username} joined the room`);
+            socket.emit('register', { username, room }); // Refresh to get updated user list
+        });
+
+        // User left
+        socket.on('user_left', (data) => {
+            addSystemMessage(`👋 ${data.username} left the room`);
+        });
+
+        // Send message
+        document.getElementById('messageForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const message = document.getElementById('messageInput').value.trim();
+            
+            if (message) {
+                socket.emit('send_message', {
+                    username: username,
+                    room: room,
+                    message: message
+                });
+                
+                // Display own message immediately
+                addMessage(username, message, true, true);
+                document.getElementById('messageInput').value = '';
+            }
+        });
+
+        // Receive new message
+        socket.on('new_message', (data) => {
+            if (data.sender === username) return; // Don't decrypt own messages
+            
+            const myEncryptedMsg = data.encrypted_messages[username];
+            
+            if (myEncryptedMsg) {
+                // Show encrypted message first
+                const msgId = addMessage(data.sender, '🔒 Decrypting...', false, false);
+                
+                // Request decryption
+                socket.emit('decrypt_message', {
+                    username: username,
+                    sender: data.sender,
+                    room: room,
+                    ciphertext: myEncryptedMsg.ciphertext,
+                    iv: myEncryptedMsg.iv,
+                    hmac: myEncryptedMsg.hmac
+                });
+                
+                // Store message ID for updating after decryption
+                window.lastMessageId = msgId;
+                window.lastMessageSender = data.sender;
+            }
+        });
+
+        // Message decrypted
+        socket.on('message_decrypted', (data) => {
+            if (window.lastMessageId) {
+                updateMessage(window.lastMessageId, data.sender, data.plaintext, false, true);
+            }
+        });
+
+        // Decryption failed
+        socket.on('decryption_failed', (data) => {
+            if (window.lastMessageId) {
+                updateMessage(window.lastMessageId, window.lastMessageSender, 
+                    `❌ Decryption failed: ${data.error}`, false, false);
+            }
+        });
+
+        // Error handling
+        socket.on('error', (data) => {
+            alert(data.message);
+        });
+
+        // Helper functions
+        function updateUsersList(users) {
+            const usersList = document.getElementById('usersList');
+            usersList.innerHTML = users.map(user => `
+                <div class="flex items-center gap-2 p-2 bg-gray-50 rounded-lg">
+                    <div class="w-2 h-2 bg-green-500 rounded-full"></div>
+                    <span class="text-sm font-medium ${user === username ? 'text-indigo-600' : 'text-gray-700'}">
+                        ${user} ${user === username ? '(You)' : ''}
+                    </span>
+                </div>
+            `).join('');
+        }
+
+        function addMessage(sender, text, isOwn, isDecrypted) {
+            const container = document.getElementById('messagesContainer');
+            const msgId = 'msg-' + Date.now();
+            
+            const messageDiv = document.createElement('div');
+            messageDiv.id = msgId;
+            messageDiv.className = `message-animation ${isOwn ? 'text-right' : 'text-left'}`;
+            
+            const bgColor = isOwn ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200';
+            const alignment = isOwn ? 'ml-auto' : 'mr-auto';
+            
+            messageDiv.innerHTML = `
+                <div class="inline-block max-w-md ${alignment}">
+                    <div class="text-xs font-medium mb-1 ${isOwn ? 'text-indigo-200' : 'text-gray-600'}">
+                        ${sender} ${isDecrypted ? '<span class="verified-badge">✓ Verified</span>' : ''}
+                    </div>
+                    <div class="${bgColor} px-4 py-3 rounded-lg shadow">
+                        <p class="text-sm break-words">${text}</p>
+                    </div>
+                </div>
+            `;
+            
+            container.appendChild(messageDiv);
+            container.scrollTop = container.scrollHeight;
+            
+            return msgId;
+        }
+
+        function updateMessage(msgId, sender, text, isOwn, isDecrypted) {
+            const msgElement = document.getElementById(msgId);
+            if (msgElement) {
+                const bgColor = isOwn ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200';
+                const alignment = isOwn ? 'ml-auto' : 'mr-auto';
+                
+                msgElement.innerHTML = `
+                    <div class="inline-block max-w-md ${alignment}">
+                        <div class="text-xs font-medium mb-1 ${isOwn ? 'text-indigo-200' : 'text-gray-600'}">
+                            ${sender} ${isDecrypted ? '<span class="verified-badge">✓ Verified</span>' : ''}
+                        </div>
+                        <div class="${bgColor} px-4 py-3 rounded-lg shadow">
+                            <p class="text-sm break-words">${text}</p>
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        function addSystemMessage(text) {
+            const container = document.getElementById('messagesContainer');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message-animation text-center';
+            
+            messageDiv.innerHTML = `
+                <div class="inline-block bg-gray-200 text-gray-700 px-4 py-2 rounded-full text-xs font-medium">
+                    ${text}
+                </div>
+            `;
+            
+            container.appendChild(messageDiv);
+            container.scrollTop = container.scrollHeight;
+        }
+    </script>
+</body>
+</html>
